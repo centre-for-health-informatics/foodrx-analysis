@@ -1,0 +1,574 @@
+---
+title: "Change Score Method"
+output: html_document
+date: "2026-05-19"
+---
+
+```{r setup, include=FALSE}
+rm(list = ls())
+library(dplyr)
+library(tidyr)
+library(mice)
+library(ordinal)
+library(MASS)
+library(brant)
+library(broom)
+library(ggplot2)
+library(dplyr)
+library(tableone)
+library(lmerTest)
+library(MASS)
+library(brant)
+load('../enviro_final.RData')
+
+
+# calculate change scores between a1c_final
+
+baseline_scores = subset(masterset_baseline)[,c('study_id','a1c_final')]
+
+month12_scores = subset(masterset,redcap_event_name == '12_month')[,c('study_id','a1c_final')]
+colnames(baseline_scores)[2] = 'a1c_baseline'
+colnames(month12_scores)[2] = 'a1c_12_month'
+# get 6 and 18 month as well
+month6_scores = subset(masterset,redcap_event_name == '6_month')[,c('study_id','a1c_final')]
+colnames(month6_scores)[2] = 'a1c_6_month'
+month18_scores = subset(masterset,redcap_event_name == '18_month')[,c('study_id','a1c_final')]
+colnames(month18_scores)[2] = 'a1c_18_month'
+# merge all together
+score_frame = inner_join(baseline_scores, month6_scores, by = 'study_id')
+score_frame = inner_join(score_frame, month12_scores, by = 'study_id')
+score_frame = inner_join(score_frame, month18_scores, by = 'study_id')
+# calculate change scores
+score_frame = score_frame %>%
+  mutate(change_6_month = a1c_6_month - a1c_baseline,
+         change_12_month = a1c_12_month - a1c_baseline,
+         change_18_month = a1c_18_month - a1c_baseline)
+# add to masterset_baseline
+masterset_baseline = inner_join(masterset_baseline, score_frame, by = 'study_id')
+
+
+```
+
+
+# Unadjusted Means of Change Score
+
+```{r,echo = F,warning = F,message=F}
+
+vars = c('change_6_month','change_12_month','change_18_month')
+
+a = CreateTableOne(vars = vars, strata = 'rand_group', data = masterset_baseline,test = F)
+print(a,missing = T)
+```
+
+
+
+# Unadjusted {.tabset .tabset-fade}
+
+The following use linear mixed models with random intercept for clinic ID.
+
+## Change Score at 12 months
+
+```{r,echo = F,warning = F,message = F}
+m1 = lmer(change_12_month ~ rand_group + 
+            (1|clinic_id), data = masterset_baseline)
+a = data.frame(summary(m1)$coefficients)
+a$ci_lower = a$Estimate - 1.96*a$Std..Error
+a$ci_upper = a$Estimate + 1.96*a$Std..Error
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$t.value = NULL
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','Pr...t..')]
+names(a) = c('Variable','Estimate','ci_lower','ci_upper','p_value')
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','p_value')]
+a$p_value = ifelse(a$p_value < 0.0001, '<0.0001', round(a$p_value,4))
+a$Estimate = round(a$Estimate,4)
+a$ci_lower = round(a$ci_lower,4)
+a$ci_upper = round(a$ci_upper,4)
+rownames(a) = NULL
+# make the vars more readable:
+a$Variable = gsub('rand_group', 'rand_group_', a$Variable)
+a$Variable = gsub('education_category', 'Education: ', a$Variable)
+a$Variable = gsub('gender_rand', 'Gender: ', a$Variable)
+a$Variable = gsub('ethnicity_grouped_', 'Ethnicity: ', a$Variable)
+
+
+a$Variable = gsub('time_var', 'Time', a$Variable)
+a$Variable = gsub('days_between_baseline_18_month_lab_dts', 'Days between baseline and 18 month lab', a$Variable)
+
+
+DT::datatable(a,rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+
+```
+
+## Change Score at 6 months
+
+```{r,echo = F,warning = F,message = F}
+m1 = lmer(change_6_month ~ rand_group + 
+            (1|clinic_id), data = masterset_baseline)
+a = data.frame(summary(m1)$coefficients)
+a$ci_lower = a$Estimate - 1.96*a$Std..Error
+a$ci_upper = a$Estimate + 1.96*a$Std..Error
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$t.value = NULL
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','Pr...t..')]
+names(a) = c('Variable','Estimate','ci_lower','ci_upper','p_value')
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','p_value')]
+a$p_value = ifelse(a$p_value < 0.0001, '<0.0001', round(a$p_value,4))
+a$Estimate = round(a$Estimate,4)
+a$ci_lower = round(a$ci_lower,4)
+a$ci_upper = round(a$ci_upper,4)
+rownames(a) = NULL
+# make the vars more readable:
+a$Variable = gsub('rand_group', 'rand_group_', a$Variable)
+a$Variable = gsub('education_category', 'Education: ', a$Variable)
+a$Variable = gsub('gender_rand', 'Gender: ', a$Variable)
+a$Variable = gsub('ethnicity_grouped_', 'Ethnicity: ', a$Variable)
+
+
+a$Variable = gsub('time_var', 'Time', a$Variable)
+a$Variable = gsub('days_between_baseline_18_month_lab_dts', 'Days between baseline and 18 month lab', a$Variable)
+
+
+DT::datatable(a,rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+
+```
+
+## Change Score at 18 months
+
+```{r,echo = F,warning = F,message = F}
+m1 = lmer(change_18_month ~ rand_group + 
+            (1|clinic_id), data = masterset_baseline)
+a = data.frame(summary(m1)$coefficients)
+a$ci_lower = a$Estimate - 1.96*a$Std..Error
+a$ci_upper = a$Estimate + 1.96*a$Std..Error
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$t.value = NULL
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','Pr...t..')]
+names(a) = c('Variable','Estimate','ci_lower','ci_upper','p_value')
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','p_value')]
+a$p_value = ifelse(a$p_value < 0.0001, '<0.0001', round(a$p_value,4))
+a$Estimate = round(a$Estimate,4)
+a$ci_lower = round(a$ci_lower,4)
+a$ci_upper = round(a$ci_upper,4)
+rownames(a) = NULL
+# make the vars more readable:
+a$Variable = gsub('rand_group', 'rand_group_', a$Variable)
+a$Variable = gsub('education_category', 'Education: ', a$Variable)
+a$Variable = gsub('gender_rand', 'Gender: ', a$Variable)
+a$Variable = gsub('ethnicity_grouped_', 'Ethnicity: ', a$Variable)
+
+
+a$Variable = gsub('time_var', 'Time', a$Variable)
+a$Variable = gsub('days_between_baseline_18_month_lab_dts', 'Days between baseline and 18 month lab', a$Variable)
+
+
+DT::datatable(a,rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+
+```
+
+
+
+# Adjusted modelling {.tabset .tabset-fade}
+
+The following use linear mixed models with random intercept for clinic ID.
+
+## Change Score at 12 months
+
+```{r,echo = F,warning = F,message = F}
+# adjust for: gender_rand + age_at_randomization + rand_clinic + 
+          #   ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_middle_eastern + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + 
+          # + education_category + house_comp_child + diabetes_length + restart + a1c_study_or_admin_used 
+
+m1 = lmer(change_12_month ~ gender_rand + age_at_randomization + rand_clinic + 
+          ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_middle_eastern + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + 
+          education_category + house_comp_child + diabetes_length + restart + a1c_study_or_admin_used  + 
+             rand_group + 
+            (1|clinic_id), data = masterset_baseline)
+a = data.frame(summary(m1)$coefficients)
+a$ci_lower = a$Estimate - 1.96*a$Std..Error
+a$ci_upper = a$Estimate + 1.96*a$Std..Error
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$t.value = NULL
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','Pr...t..')]
+names(a) = c('Variable','Estimate','ci_lower','ci_upper','p_value')
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','p_value')]
+a$p_value = ifelse(a$p_value < 0.0001, '<0.0001', round(a$p_value,4))
+a$Estimate = round(a$Estimate,4)
+a$ci_lower = round(a$ci_lower,4)
+a$ci_upper = round(a$ci_upper,4)
+rownames(a) = NULL
+# make the vars more readable:
+a$Variable = gsub('rand_group', 'rand_group_', a$Variable)
+a$Variable = gsub('education_category', 'Education: ', a$Variable)
+a$Variable = gsub('gender_rand', 'Gender: ', a$Variable)
+a$Variable = gsub('ethnicity_grouped_', 'Ethnicity: ', a$Variable)
+
+
+a$Variable = gsub('time_var', 'Time', a$Variable)
+a$Variable = gsub('days_between_baseline_18_month_lab_dts', 'Days between baseline and 18 month lab', a$Variable)
+
+
+DT::datatable(a,rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+
+
+```
+
+
+
+
+## Change Score at 6 months
+
+```{r,echo = F,warning = F,message = F}
+
+m1 = lmer(change_6_month ~ gender_rand + age_at_randomization + rand_clinic + 
+          ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_middle_eastern + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + 
+          education_category + house_comp_child + diabetes_length + restart + a1c_study_or_admin_used  +
+           rand_group + 
+            (1|clinic_id), data = masterset_baseline)
+a = data.frame(summary(m1)$coefficients)
+a$ci_lower = a$Estimate - 1.96*a$Std..Error
+a$ci_upper = a$Estimate + 1.96*a$Std..Error
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$t.value = NULL
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','Pr...t..')]
+names(a) = c('Variable','Estimate','ci_lower','ci_upper','p_value')
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','p_value')]
+a$p_value = ifelse(a$p_value < 0.0001, '<0.0001', round(a$p_value,4))
+a$Estimate = round(a$Estimate,4)
+a$ci_lower = round(a$ci_lower,4)
+a$ci_upper = round(a$ci_upper,4)
+rownames(a) = NULL
+# make the vars more readable:
+a$Variable = gsub('rand_group', 'rand_group_', a$Variable)
+a$Variable = gsub('education_category', 'Education: ', a$Variable)
+a$Variable = gsub('gender_rand', 'Gender: ', a$Variable)
+a$Variable = gsub('ethnicity_grouped_', 'Ethnicity: ', a$Variable)
+
+
+a$Variable = gsub('time_var', 'Time', a$Variable)
+a$Variable = gsub('days_between_baseline_18_month_lab_dts', 'Days between baseline and 18 month lab', a$Variable)
+
+
+DT::datatable(a,rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+
+
+```
+
+
+
+## Change Score at 18 months
+
+```{r,echo = F,warning = F,message = F}
+
+m1 = lmer(change_18_month ~ gender_rand + age_at_randomization + rand_clinic + 
+          ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_middle_eastern + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + 
+          education_category + house_comp_child + diabetes_length + restart  + 
+           rand_group + 
+            (1|clinic_id), data = masterset_baseline)
+a = data.frame(summary(m1)$coefficients)
+a$ci_lower = a$Estimate - 1.96*a$Std..Error
+a$ci_upper = a$Estimate + 1.96*a$Std..Error
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$t.value = NULL
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','Pr...t..')]
+names(a) = c('Variable','Estimate','ci_lower','ci_upper','p_value')
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','p_value')]
+a$p_value = ifelse(a$p_value < 0.0001, '<0.0001', round(a$p_value,4))
+a$Estimate = round(a$Estimate,4)
+a$ci_lower = round(a$ci_lower,4)
+a$ci_upper = round(a$ci_upper,4)
+rownames(a) = NULL
+# make the vars more readable:
+a$Variable = gsub('rand_group', 'rand_group_', a$Variable)
+a$Variable = gsub('education_category', 'Education: ', a$Variable)
+a$Variable = gsub('gender_rand', 'Gender: ', a$Variable)
+a$Variable = gsub('ethnicity_grouped_', 'Ethnicity: ', a$Variable)
+
+
+a$Variable = gsub('time_var', 'Time', a$Variable)
+a$Variable = gsub('days_between_baseline_18_month_lab_dts', 'Days between baseline and 18 month lab', a$Variable)
+
+
+DT::datatable(a,rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+
+
+```
+
+
+
+
+# Adjusted modelling - with adjustment for baseline A1C {.tabset .tabset-fade}
+
+The following use linear mixed models with random intercept for clinic ID.
+
+## Change Score at 12 months
+
+```{r,echo = F,warning = F,message = F}
+# adjust for: gender_rand + age_at_randomization + rand_clinic + 
+          #   ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_middle_eastern + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + 
+          # + education_category + house_comp_child + diabetes_length + restart + a1c_study_or_admin_used 
+
+m1 = lmer(change_12_month ~ gender_rand + age_at_randomization + rand_clinic + 
+          ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_middle_eastern + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + 
+          education_category + house_comp_child + diabetes_length + restart + a1c_study_or_admin_used  + 
+            baseline_a1c +
+             rand_group + 
+            (1|clinic_id), data = masterset_baseline)
+a = data.frame(summary(m1)$coefficients)
+a$ci_lower = a$Estimate - 1.96*a$Std..Error
+a$ci_upper = a$Estimate + 1.96*a$Std..Error
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$t.value = NULL
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','Pr...t..')]
+names(a) = c('Variable','Estimate','ci_lower','ci_upper','p_value')
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','p_value')]
+a$p_value = ifelse(a$p_value < 0.0001, '<0.0001', round(a$p_value,4))
+a$Estimate = round(a$Estimate,4)
+a$ci_lower = round(a$ci_lower,4)
+a$ci_upper = round(a$ci_upper,4)
+rownames(a) = NULL
+# make the vars more readable:
+a$Variable = gsub('rand_group', 'rand_group_', a$Variable)
+a$Variable = gsub('education_category', 'Education: ', a$Variable)
+a$Variable = gsub('gender_rand', 'Gender: ', a$Variable)
+a$Variable = gsub('ethnicity_grouped_', 'Ethnicity: ', a$Variable)
+
+
+a$Variable = gsub('time_var', 'Time', a$Variable)
+a$Variable = gsub('days_between_baseline_18_month_lab_dts', 'Days between baseline and 18 month lab', a$Variable)
+
+
+DT::datatable(a,rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+
+
+```
+
+
+
+
+## Change Score at 6 months
+
+```{r,echo = F,warning = F,message = F}
+
+m1 = lmer(change_6_month ~ gender_rand + age_at_randomization + rand_clinic + 
+          ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_middle_eastern + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + 
+          education_category + house_comp_child + diabetes_length + restart + a1c_study_or_admin_used  + 
+                       baseline_a1c +
+rand_group + 
+            (1|clinic_id), data = masterset_baseline)
+a = data.frame(summary(m1)$coefficients)
+a$ci_lower = a$Estimate - 1.96*a$Std..Error
+a$ci_upper = a$Estimate + 1.96*a$Std..Error
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$t.value = NULL
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','Pr...t..')]
+names(a) = c('Variable','Estimate','ci_lower','ci_upper','p_value')
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','p_value')]
+a$p_value = ifelse(a$p_value < 0.0001, '<0.0001', round(a$p_value,4))
+a$Estimate = round(a$Estimate,4)
+a$ci_lower = round(a$ci_lower,4)
+a$ci_upper = round(a$ci_upper,4)
+rownames(a) = NULL
+# make the vars more readable:
+a$Variable = gsub('rand_group', 'rand_group_', a$Variable)
+a$Variable = gsub('education_category', 'Education: ', a$Variable)
+a$Variable = gsub('gender_rand', 'Gender: ', a$Variable)
+a$Variable = gsub('ethnicity_grouped_', 'Ethnicity: ', a$Variable)
+
+
+a$Variable = gsub('time_var', 'Time', a$Variable)
+a$Variable = gsub('days_between_baseline_18_month_lab_dts', 'Days between baseline and 18 month lab', a$Variable)
+
+
+DT::datatable(a,rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+
+
+```
+
+
+
+## Change Score at 18 months
+
+```{r,echo = F,warning = F,message = F}
+
+m1 = lmer(change_18_month ~ gender_rand + age_at_randomization + rand_clinic + 
+          ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_middle_eastern + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + 
+          education_category + house_comp_child + diabetes_length + restart + 
+                       baseline_a1c  + 
+rand_group + 
+            (1|clinic_id), data = masterset_baseline)
+a = data.frame(summary(m1)$coefficients)
+a$ci_lower = a$Estimate - 1.96*a$Std..Error
+a$ci_upper = a$Estimate + 1.96*a$Std..Error
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$t.value = NULL
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','Pr...t..')]
+names(a) = c('Variable','Estimate','ci_lower','ci_upper','p_value')
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','p_value')]
+a$p_value = ifelse(a$p_value < 0.0001, '<0.0001', round(a$p_value,4))
+a$Estimate = round(a$Estimate,4)
+a$ci_lower = round(a$ci_lower,4)
+a$ci_upper = round(a$ci_upper,4)
+rownames(a) = NULL
+# make the vars more readable:
+a$Variable = gsub('rand_group', 'rand_group_', a$Variable)
+a$Variable = gsub('education_category', 'Education: ', a$Variable)
+a$Variable = gsub('gender_rand', 'Gender: ', a$Variable)
+a$Variable = gsub('ethnicity_grouped_', 'Ethnicity: ', a$Variable)
+
+
+a$Variable = gsub('time_var', 'Time', a$Variable)
+a$Variable = gsub('days_between_baseline_18_month_lab_dts', 'Days between baseline and 18 month lab', a$Variable)
+
+
+DT::datatable(a,rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+
+
+```
+
+
+# Adjusted modelling - only adjusted for stratification variables {.tabset .tabset-fade}
+
+## Change Score at 12 months
+
+```{r,echo = F,warning = F,message = F}
+# adjust for: gender_rand + age_at_randomization + rand_clinic + 
+          #   ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_middle_eastern + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + 
+          # + education_category + house_comp_child + diabetes_length + restart + a1c_study_or_admin_used 
+
+m1 = lmer(change_12_month ~ gender_rand + rand_clinic + 
+            baseline_a1c +
+            rand_group + 
+            (1|clinic_id), data = masterset_baseline)
+a = data.frame(summary(m1)$coefficients)
+a$ci_lower = a$Estimate - 1.96*a$Std..Error
+a$ci_upper = a$Estimate + 1.96*a$Std..Error
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$t.value = NULL
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','Pr...t..')]
+names(a) = c('Variable','Estimate','ci_lower','ci_upper','p_value')
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','p_value')]
+a$p_value = ifelse(a$p_value < 0.0001, '<0.0001', round(a$p_value,4))
+a$Estimate = round(a$Estimate,4)
+a$ci_lower = round(a$ci_lower,4)
+a$ci_upper = round(a$ci_upper,4)
+rownames(a) = NULL
+# make the vars more readable:
+a$Variable = gsub('rand_group', 'rand_group_', a$Variable)
+a$Variable = gsub('education_category', 'Education: ', a$Variable)
+a$Variable = gsub('gender_rand', 'Gender: ', a$Variable)
+a$Variable = gsub('ethnicity_grouped_', 'Ethnicity: ', a$Variable)
+
+
+a$Variable = gsub('time_var', 'Time', a$Variable)
+a$Variable = gsub('days_between_baseline_18_month_lab_dts', 'Days between baseline and 18 month lab', a$Variable)
+
+
+DT::datatable(a,rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+
+
+```
+
+
+
+
+## Change Score at 6 months
+
+```{r,echo = F,warning = F,message = F}
+
+m1 = lmer(change_6_month ~ gender_rand + rand_clinic + 
+            baseline_a1c +
+            rand_group + 
+            (1|clinic_id), data = masterset_baseline)
+a = data.frame(summary(m1)$coefficients)
+a$ci_lower = a$Estimate - 1.96*a$Std..Error
+a$ci_upper = a$Estimate + 1.96*a$Std..Error
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$t.value = NULL
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','Pr...t..')]
+names(a) = c('Variable','Estimate','ci_lower','ci_upper','p_value')
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','p_value')]
+a$p_value = ifelse(a$p_value < 0.0001, '<0.0001', round(a$p_value,4))
+a$Estimate = round(a$Estimate,4)
+a$ci_lower = round(a$ci_lower,4)
+a$ci_upper = round(a$ci_upper,4)
+rownames(a) = NULL
+# make the vars more readable:
+a$Variable = gsub('rand_group', 'rand_group_', a$Variable)
+a$Variable = gsub('education_category', 'Education: ', a$Variable)
+a$Variable = gsub('gender_rand', 'Gender: ', a$Variable)
+a$Variable = gsub('ethnicity_grouped_', 'Ethnicity: ', a$Variable)
+
+
+a$Variable = gsub('time_var', 'Time', a$Variable)
+a$Variable = gsub('days_between_baseline_18_month_lab_dts', 'Days between baseline and 18 month lab', a$Variable)
+
+
+DT::datatable(a,rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+
+
+```
+
+
+
+## Change Score at 18 months
+
+```{r,echo = F,warning = F,message = F}
+
+m1 = lmer(change_18_month ~ gender_rand + rand_clinic + 
+            baseline_a1c +
+            rand_group + 
+            (1|clinic_id), data = masterset_baseline)
+a = data.frame(summary(m1)$coefficients)
+a$ci_lower = a$Estimate - 1.96*a$Std..Error
+a$ci_upper = a$Estimate + 1.96*a$Std..Error
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$t.value = NULL
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','Pr...t..')]
+names(a) = c('Variable','Estimate','ci_lower','ci_upper','p_value')
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','p_value')]
+a$p_value = ifelse(a$p_value < 0.0001, '<0.0001', round(a$p_value,4))
+a$Estimate = round(a$Estimate,4)
+a$ci_lower = round(a$ci_lower,4)
+a$ci_upper = round(a$ci_upper,4)
+rownames(a) = NULL
+# make the vars more readable:
+a$Variable = gsub('rand_group', 'rand_group_', a$Variable)
+a$Variable = gsub('education_category', 'Education: ', a$Variable)
+a$Variable = gsub('gender_rand', 'Gender: ', a$Variable)
+a$Variable = gsub('ethnicity_grouped_', 'Ethnicity: ', a$Variable)
+
+
+a$Variable = gsub('time_var', 'Time', a$Variable)
+a$Variable = gsub('days_between_baseline_18_month_lab_dts', 'Days between baseline and 18 month lab', a$Variable)
+
+
+DT::datatable(a,rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+
+
+```
+
+

@@ -1,0 +1,419 @@
+---
+title: "Household Food Insecurity - 6 months"
+output: html_document
+date: "2026-04-16"
+---
+
+```{r setup, include=FALSE}
+rm(list = ls())
+library(dplyr)
+library(tidyr)
+library(mice)
+library(ordinal)
+library(MASS)
+library(brant)
+library(broom)
+library(ggplot2)
+library(dplyr)
+library(tableone)
+library(lmerTest)
+library(MASS)
+library(brant)
+load('../enviro_final_with_PIN.RData')
+
+# Manipulate this to change between results
+outcome_var = 'waist_final'
+masterset$food_insecurity_status[masterset$food_insecurity_status=='0 on scales'] = 'Not Food Insecure'
+
+```
+
+# Main Model
+
+```{r,echo = F}
+mframe = mframe[,c('study_id','redcap_event_name','food_insecurity_status','fi_q1')]
+# join the baseline info
+mframe = left_join(mframe,masterset_baseline[,c('study_id','rand_group','rand_clinic','gender_rand','restart','age_at_randomization','house_comp_child','diabetes_length','a1c_lab','ethnicity_grouped_white','ethnicity_grouped_east_southeast_asian','ethnicity_grouped_south_asian','ethnicity_grouped_black','ethnicity_grouped_middle_eastern','ethnicity_grouped_indigenous','ethnicity_grouped_latin_american','ethnicity_grouped_other','income_annualhousehold','live_canada_bl','education_category','house_status','marital_status','weeks_offer_used','baseline_a1c','percent_of_total_possible_points_earned_cat','clinic_id')], by = 'study_id')
+
+mframe$food_insecurity_status[mframe$food_insecurity_status=='0 on scales'] = 'Not Food Insecure'
+mframe$food_insecurity_status = factor(mframe$food_insecurity_status, levels = c('Not Food Insecure','Marginally Food Insecure','Moderately Food Insecure','Severely Food Insecure'))
+
+mframe = subset(mframe, redcap_event_name %in% c('baseline','6_month'))
+mframe$time_var = ifelse(mframe$redcap_event_name == 'baseline', 0, 1)
+
+table_frame = mframe[,c('study_id','rand_group','redcap_event_name','food_insecurity_status')]
+# reshape to wide on redcap_event_name
+table_frame_wide = table_frame %>%
+  pivot_wider(names_from = redcap_event_name, values_from = food_insecurity_status)
+
+# create a table that shows the breakdown of food insecurity status at baseline and 12 months, stratified by rand_group
+vars = c('baseline','6_month')
+
+# refactor the baseline variable, since they have no 'Not Food Insecure' category
+table_frame_wide$baseline = factor(table_frame_wide$baseline, levels = c('Not Food Insecure','Marginally Food Insecure','Moderately Food Insecure','Severely Food Insecure'))
+
+a = CreateTableOne(vars = vars,strata = 'rand_group', data = table_frame_wide,addOverall = T)
+write.csv(print(a,missing = T,printToggle=F),file = 'tableone.csv',quote = T)
+a = read.csv('tableone.csv')
+a$test = NULL
+names(a)[1] = 'variable'
+a$variable = gsub('   ','_____',a$variable)
+
+a %>% DT::datatable(rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 200,dom = 'Bt', buttons = c("csv",'copy')))
+
+```
+
+
+```{r,echo = F}
+mframe = subset(mframe,gender_rand %in% c('Man','Woman'))
+
+mframe$food_insecurity_status = factor(mframe$food_insecurity_status, levels = c('Not Food Insecure','Marginally Food Insecure','Moderately Food Insecure','Severely Food Insecure'))
+
+mframe$income_annualhousehold[mframe$income_annualhousehold==0] = '$0'
+mframe$income_annualhousehold[mframe$income_annualhousehold==1] = '$1-$9,999'
+mframe$income_annualhousehold[mframe$income_annualhousehold==2] = '$10,000-$19,999'
+mframe$income_annualhousehold[mframe$income_annualhousehold==3] = '$20,000-29,999'
+mframe$income_annualhousehold[mframe$income_annualhousehold==4] = '$30,000-39,999'
+mframe$income_annualhousehold[mframe$income_annualhousehold==5] = '$40,000-49,999'
+mframe$income_annualhousehold[mframe$income_annualhousehold==6] = '$50,000-59,999'
+mframe$income_annualhousehold[mframe$income_annualhousehold==7] = '$60,000-69,999'
+mframe$income_annualhousehold[mframe$income_annualhousehold==8] = '$70,000-79,999'
+mframe$income_annualhousehold[mframe$income_annualhousehold==9] = '$80,000-89,999'
+mframe$income_annualhousehold[mframe$income_annualhousehold==10] = '$90,000-99,999'
+mframe$income_annualhousehold[mframe$income_annualhousehold==11] = '$100,000-109,999'
+mframe$income_annualhousehold[mframe$income_annualhousehold==12] = '$110,000-119,999'
+mframe$income_annualhousehold[mframe$income_annualhousehold==13] = 'More than $120,000'
+mframe$income_annualhousehold[mframe$income_annualhousehold==90] = "Don't know"
+mframe$income_annualhousehold[mframe$income_annualhousehold==95] = 'Refuse to answer'
+
+mframe$income_annualhousehold = factor(mframe$income_annualhousehold,c('$0','$1-$9,999','$10,000-$19,999','$20,000-29,999','$30,000-39,999','$40,000-49,999','$50,000-59,999','$60,000-69,999','$70,000-79,999','$80,000-89,999','$90,000-99,999','$100,000-109,999','$110,000-119,999','More than $120,000',"Don't know",'Refuse to answer'))
+# add a binary cut >= 60k
+mframe$income_60k_plus = ifelse(mframe$income_annualhousehold %in% c('$60,000-69,999','$70,000-79,999','$80,000-89,999','$90,000-99,999','$100,000-109,999','$110,000-119,999','More than $120,000'), 1, 0)
+
+
+mframe$immigrant_status = ifelse(mframe$live_canada_bl=='Yes','Non-immigrant','Immigrant')
+mframe$immigrant_status = factor(mframe$immigrant_status,levels = c('Non-immigrant','Immigrant'))
+
+
+mframe = subset(mframe,gender_rand %in% c('Woman','Man'))
+mframe$gender_rand = factor(mframe$gender_rand,levels = c('Man','Woman'))
+
+mframe = subset(mframe,house_status!='Refuse to answer')
+mframe = subset(mframe,marital_status!='Refuse to answer')
+mframe = subset(mframe,house_status!="Don't know")
+
+
+ordinal_m1 = clmm(food_insecurity_status ~ gender_rand + age_at_randomization + rand_clinic + house_comp_child + diabetes_length + baseline_a1c +
+                    ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + immigrant_status + house_status + marital_status + income_60k_plus + education_category + restart + 
+                    rand_group + time_var + time_var:rand_group + (1|study_id) + (1|clinic_id), data = mframe, link = 'logit')
+a = data.frame(summary(ordinal_m1)$coefficients)
+a$ci_upper = round(exp(a$Estimate + 1.96 * a$Std..Error),5)
+a$ci_lower = round(exp(a$Estimate - 1.96 * a$Std..Error),5)
+a$Estimate = round(exp(a$Estimate),5)
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$z.value = NULL
+a$df = NULL
+names(a) = c('Odds_Ratio','p_value','ci_upper','ci_lower','Variable')
+a = a[,c('Variable','Odds_Ratio','ci_lower','ci_upper','p_value')]
+a$p_value = ifelse(a$p_value < 0.0001, '<0.0001', round(a$p_value,4))
+
+
+a %>% DT::datatable(rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+```
+
+```{r,include = F,warning = F,message = F}
+non_random_effects = polr(food_insecurity_status~gender_rand + age_at_randomization + rand_clinic + house_comp_child + diabetes_length + baseline_a1c +
+                    ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + immigrant_status + house_status + marital_status + income_60k_plus + education_category + restart + 
+                    rand_group + time_var + time_var:rand_group, data = mframe, method = 'logistic', Hess = T)
+
+brant_test = brant(non_random_effects)
+
+non_random_effects_unadjusted = polr(food_insecurity_status~ rand_group + time_var + time_var:rand_group, data = mframe, method = 'logistic', Hess = T)
+brant_test_unadjusted = brant(non_random_effects_unadjusted)
+
+```
+
+The omnibus p-value from the Brant test is `r round(brant_test['Omnibus','probability'],4)`, which suggests that the proportional odds assumption is not violated for this model.
+
+The omnibus p-value of the Brant test for an unadjusted model (using only rand_group and time_var) is `r round(brant_test_unadjusted['Omnibus','probability'],4)`, which also suggests that the proportional odds assumption is not violated for the unadjusted model.
+
+## Within-Group Changes
+
+Note: these are odds ratios (the odds of being higher on the food insecurity scale at 12 months compared to baseline, within each group). Since all odds ratios are <1, these are to be interpreted as a strong movement from the higher HFI categories to the lower HFI categories at 12 months compared to baseline, within each group. The movement is not significantly different between groups, but the movement is significant within each group.
+
+```{r,echo = F}
+ordinal_m1 = clmm(food_insecurity_status ~ gender_rand + age_at_randomization + rand_clinic + house_comp_child + diabetes_length + baseline_a1c +
+                    ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + immigrant_status + house_status + marital_status + income_60k_plus + education_category + restart +  
+                    rand_group + time_var + time_var:rand_group + (1|study_id) + (1|clinic_id), data = mframe, link = 'logit')
+a = data.frame(summary(ordinal_m1)$coefficients)
+a$ci_upper = round(exp(a$Estimate + 1.96 * a$Std..Error),5)
+a$ci_lower = round(exp(a$Estimate - 1.96 * a$Std..Error),5)
+a$Estimate = round(exp(a$Estimate),5)
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$z.value = NULL
+a$df = NULL
+int_term = a['rand_groupB:time_var',]
+a = a['time_var',]
+
+
+# now flip the rand groups and refit
+mframe$rand_group_flipped = factor(mframe$rand_group, levels = c('B','A'))
+
+ordinal_m1 = clmm(food_insecurity_status ~ gender_rand + age_at_randomization + rand_clinic + house_comp_child + diabetes_length + baseline_a1c +
+                    ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + immigrant_status + house_status + marital_status + income_60k_plus + education_category + restart + 
+                    rand_group_flipped + time_var + time_var:rand_group_flipped + (1|study_id) + (1|clinic_id), data = mframe, link = 'logit')
+b = data.frame(summary(ordinal_m1)$coefficients)
+b$ci_upper = round(exp(b$Estimate + 1.96 * b$Std..Error),5)
+b$ci_lower = round(exp(b$Estimate - 1.96 * b$Std..Error),5)
+b$Estimate = round(exp(b$Estimate),5)
+b$Variable = rownames(b)
+b$Std..Error = NULL
+b$z.value = NULL
+b$df = NULL
+b = b['time_var',]
+
+
+within_group_frame = data.frame()
+within_group_frame = rbind(within_group_frame,
+      data.frame(model_type = 'adjusted',
+      group_A_change = paste(round(a$Estimate,4), ' (', round(a$ci_lower,4), ', ', round(a$ci_upper,4), ')', sep = ''),
+      group_A_p_value = ifelse(a$Pr...z.. < 0.0001, '<0.0001', round(a$Pr...z..,4)),
+      group_B_change = paste(round(b$Estimate,4), ' (', round(b$ci_lower,4), ', ', round(b$ci_upper,4), ')', sep = ''),
+      group_B_p_value = ifelse(b$Pr...z.. < 0.0001, '<0.0001', round(b$Pr...z..,4)),
+      between_group_difference = paste(round(int_term$Estimate,4), ' (', round(int_term$ci_lower,4), ', ', round(int_term$ci_upper,4), ')', sep = ''),
+      between_group_p_value = ifelse(int_term$Pr...z.. < 0.0001, '<0.0001', round(int_term$Pr...z..,4))
+                           ))
+
+# do the same for unadjusted
+
+
+ordinal_m1 = clmm(food_insecurity_status ~ rand_group + time_var + time_var:rand_group + (1|study_id) + (1|clinic_id), data = mframe, link = 'logit')
+a = data.frame(summary(ordinal_m1)$coefficients)
+a$ci_upper = round(exp(a$Estimate + 1.96 * a$Std..Error),5)
+a$ci_lower = round(exp(a$Estimate - 1.96 * a$Std..Error),5)
+a$Estimate = round(exp(a$Estimate),5)
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$z.value = NULL
+a$df = NULL
+int_term = a['rand_groupB:time_var',]
+a = a['time_var',]
+
+
+# now flip the rand groups and refit
+mframe$rand_group_flipped = factor(mframe$rand_group, levels = c('B','A'))
+
+ordinal_m1 = clmm(food_insecurity_status ~ rand_group_flipped + time_var + time_var:rand_group_flipped + (1|study_id) + (1|clinic_id), data = mframe, link = 'logit')
+b = data.frame(summary(ordinal_m1)$coefficients)
+b$ci_upper = round(exp(b$Estimate + 1.96 * b$Std..Error),5)
+b$ci_lower = round(exp(b$Estimate - 1.96 * b$Std..Error),5)
+b$Estimate = round(exp(b$Estimate),5)
+b$Variable = rownames(b)
+b$Std..Error = NULL
+b$z.value = NULL
+b$df = NULL
+b = b['time_var',]
+
+
+within_group_frame = rbind(within_group_frame,
+      data.frame(model_type = 'unadjusted',
+      group_A_change = paste(round(a$Estimate,4), ' (', round(a$ci_lower,4), ', ', round(a$ci_upper,4), ')', sep = ''),
+      group_A_p_value = ifelse(a$Pr...z.. < 0.0001, '<0.0001', round(a$Pr...z..,4)),
+      group_B_change = paste(round(b$Estimate,4), ' (', round(b$ci_lower,4), ', ', round(b$ci_upper,4), ')', sep = ''),
+      group_B_p_value = ifelse(b$Pr...z.. < 0.0001, '<0.0001', round(b$Pr...z..,4)),
+      between_group_difference = paste(round(int_term$Estimate,4), ' (', round(int_term$ci_lower,4), ', ', round(int_term$ci_upper,4), ')', sep = ''),
+      between_group_p_value = ifelse(int_term$Pr...z.. < 0.0001, '<0.0001', round(int_term$Pr...z..,4))
+                           ))
+
+
+
+DT::datatable(within_group_frame,rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+
+
+```
+
+
+# Sensitivity Analyses {.tabset .tabset-dropdown}
+
+## Per Protocol
+
+Any patient in group B that did not use the offer at all (weeks_offer_used = 0) are excluded from this analysis.
+
+```{r,echo = F}
+model_frame = mframe
+model_frame = subset(model_frame, !(rand_group == 'B' & weeks_offer_used == 0))
+model_frame = subset(model_frame, !(rand_group == 'B' & is.na(weeks_offer_used)))
+
+ordinal_m1 = clmm(food_insecurity_status ~ gender_rand + age_at_randomization + rand_clinic + house_comp_child + diabetes_length + baseline_a1c +
+                    ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_middle_eastern + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + immigrant_status + house_status + marital_status + income_60k_plus + education_category + restart + 
+                    rand_group + time_var + time_var:rand_group + (1|study_id) + (1|clinic_id), data = model_frame, link = 'logit')
+a = data.frame(summary(ordinal_m1)$coefficients)
+a$ci_upper = round(exp(a$Estimate + 1.96 * a$Std..Error),5)
+a$ci_lower = round(exp(a$Estimate - 1.96 * a$Std..Error),5)
+a$Estimate = round(exp(a$Estimate),5)
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$z.value = NULL
+a$df = NULL
+names(a) = c('Odds_Ratio','p_value','ci_upper','ci_lower','Variable')
+a = a[,c('Variable','Odds_Ratio','ci_lower','ci_upper','p_value')]
+a$p_value = ifelse(a$p_value < 0.0001, '<0.0001', round(a$p_value,4))
+
+
+a %>% DT::datatable(rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+
+```
+
+
+
+## As Treated - 27 week cutoff
+
+If a participant has <=26 weeks of offer use, they are categorized as part of group A for the purposes of this sensitivity analysis.
+
+
+```{r,echo = F}
+model_frame = mframe
+model_frame$rand_group_as_treated = ifelse(model_frame$rand_group == 'B' & model_frame$weeks_offer_used <= 26, 'A', model_frame$rand_group)
+
+ordinal_m1 = clmm(food_insecurity_status ~ gender_rand + age_at_randomization + rand_clinic + house_comp_child + diabetes_length + baseline_a1c +
+                    ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_middle_eastern + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + immigrant_status + house_status + marital_status + income_60k_plus + education_category + restart + 
+                    rand_group_as_treated + time_var + time_var:rand_group_as_treated + (1|study_id) + (1|clinic_id), data = model_frame, link = 'logit')
+a = data.frame(summary(ordinal_m1)$coefficients)
+a$ci_upper = round(exp(a$Estimate + 1.96 * a$Std..Error),5)
+a$ci_lower = round(exp(a$Estimate - 1.96 * a$Std..Error),5)
+a$Estimate = round(exp(a$Estimate),5)
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$z.value = NULL
+a$df = NULL
+names(a) = c('Odds_Ratio','p_value','ci_upper','ci_lower','Variable')
+a = a[,c('Variable','Odds_Ratio','ci_lower','ci_upper','p_value')]
+a$p_value = ifelse(a$p_value < 0.0001, '<0.0001', round(a$p_value,4))
+
+
+a %>% DT::datatable(rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+
+```
+
+
+
+## As treated - >=25% of possible incentives earned cutoff
+
+
+```{r,echo = F}
+model_frame = mframe
+model_frame$rand_group_as_treated = ifelse(model_frame$rand_group == 'B' & model_frame$percent_of_total_possible_points_earned_cat == '0-25%', 'A', model_frame$rand_group)
+
+ordinal_m1 = clmm(food_insecurity_status ~ gender_rand + age_at_randomization + rand_clinic + house_comp_child + diabetes_length + baseline_a1c +
+                    ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_middle_eastern + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + immigrant_status + house_status + marital_status + income_60k_plus + education_category + restart + 
+                    rand_group_as_treated + time_var + time_var:rand_group_as_treated + (1|study_id) + (1|clinic_id), data = model_frame, link = 'logit')
+a = data.frame(summary(ordinal_m1)$coefficients)
+a$ci_upper = round(exp(a$Estimate + 1.96 * a$Std..Error),5)
+a$ci_lower = round(exp(a$Estimate - 1.96 * a$Std..Error),5)
+a$Estimate = round(exp(a$Estimate),5)
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$z.value = NULL
+a$df = NULL
+names(a) = c('Odds_Ratio','p_value','ci_upper','ci_lower','Variable')
+a = a[,c('Variable','Odds_Ratio','ci_lower','ci_upper','p_value')]
+a$p_value = ifelse(a$p_value < 0.0001, '<0.0001', round(a$p_value,4))
+
+
+a %>% DT::datatable(rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+
+```
+
+## As treated - >=50% of possible incentives earned cutoff
+
+
+```{r,echo = F}
+model_frame = mframe
+model_frame$rand_group_as_treated = ifelse(model_frame$rand_group == 'B' & model_frame$percent_of_total_possible_points_earned_cat %in% c('0-25%','25-50%'), 'A', model_frame$rand_group)
+
+ordinal_m1 = clmm(food_insecurity_status ~ gender_rand + age_at_randomization + rand_clinic + house_comp_child + diabetes_length + baseline_a1c +
+                    ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_middle_eastern + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + immigrant_status + house_status + marital_status + income_60k_plus + education_category + restart + 
+                    rand_group_as_treated + time_var + time_var:rand_group_as_treated + (1|study_id) + (1|clinic_id), data = model_frame, link = 'logit')
+a = data.frame(summary(ordinal_m1)$coefficients)
+a$ci_upper = round(exp(a$Estimate + 1.96 * a$Std..Error),5)
+a$ci_lower = round(exp(a$Estimate - 1.96 * a$Std..Error),5)
+a$Estimate = round(exp(a$Estimate),5)
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$z.value = NULL
+a$df = NULL
+names(a) = c('Odds_Ratio','p_value','ci_upper','ci_lower','Variable')
+a = a[,c('Variable','Odds_Ratio','ci_lower','ci_upper','p_value')]
+a$p_value = ifelse(a$p_value < 0.0001, '<0.0001', round(a$p_value,4))
+
+
+a %>% DT::datatable(rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+
+```
+
+
+
+## As treated - >=75% of possible incentives earned cutoff
+
+
+```{r,echo = F}
+model_frame = mframe
+model_frame$rand_group_as_treated = ifelse(model_frame$rand_group == 'B' & model_frame$percent_of_total_possible_points_earned_cat %in% c('0-25%','25-50%','50-75%'), 'A', model_frame$rand_group)
+
+ordinal_m1 = clmm(food_insecurity_status ~ gender_rand + age_at_randomization + rand_clinic + house_comp_child + diabetes_length + baseline_a1c +
+                    ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_middle_eastern + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + immigrant_status + house_status + marital_status + income_60k_plus + education_category + restart + 
+                    rand_group_as_treated + time_var + time_var:rand_group_as_treated + (1|study_id) + (1|clinic_id), data = model_frame, link = 'logit')
+a = data.frame(summary(ordinal_m1)$coefficients)
+a$ci_upper = round(exp(a$Estimate + 1.96 * a$Std..Error),5)
+a$ci_lower = round(exp(a$Estimate - 1.96 * a$Std..Error),5)
+a$Estimate = round(exp(a$Estimate),5)
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$z.value = NULL
+a$df = NULL
+names(a) = c('Odds_Ratio','p_value','ci_upper','ci_lower','Variable')
+a = a[,c('Variable','Odds_Ratio','ci_lower','ci_upper','p_value')]
+a$p_value = ifelse(a$p_value < 0.0001, '<0.0001', round(a$p_value,4))
+
+
+a %>% DT::datatable(rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+
+```
+
+
+
+
+## Excluding the restart cohort
+
+```{r,echo = F}
+model_frame = mframe
+model_frame = subset(model_frame, restart == 0)
+
+ordinal_m1 = clmm(food_insecurity_status ~ gender_rand + age_at_randomization + rand_clinic + house_comp_child + diabetes_length + baseline_a1c +
+                    ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_middle_eastern + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + immigrant_status + house_status + marital_status + income_60k_plus + education_category + 
+                    rand_group + time_var + time_var:rand_group + (1|study_id) + (1|clinic_id), data = model_frame, link = 'logit')
+a = data.frame(summary(ordinal_m1)$coefficients)
+a$ci_upper = round(exp(a$Estimate + 1.96 * a$Std..Error),5)
+a$ci_lower = round(exp(a$Estimate - 1.96 * a$Std..Error),5)
+a$Estimate = round(exp(a$Estimate),5)
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$z.value = NULL
+a$df = NULL
+names(a) = c('Odds_Ratio','p_value','ci_upper','ci_lower','Variable')
+a = a[,c('Variable','Odds_Ratio','ci_lower','ci_upper','p_value')]
+a$p_value = ifelse(a$p_value < 0.0001, '<0.0001', round(a$p_value,4))
+
+
+a %>% DT::datatable(rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+
+```

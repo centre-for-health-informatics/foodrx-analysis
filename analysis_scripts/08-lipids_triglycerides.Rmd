@@ -1,0 +1,601 @@
+---
+title: "Lipids - Triglycerides"
+output: html_document
+date: "2026-04-16"
+---
+
+
+```{r setup, include=FALSE}
+rm(list = ls())
+library(dplyr)
+library(tidyr)
+library(mice)
+library(ordinal)
+library(MASS)
+library(brant)
+library(broom)
+library(ggplot2)
+library(dplyr)
+library(tableone)
+library(lmerTest)
+library(MASS)
+library(brant)
+load('../enviro_final_with_PIN.RData')
+
+# Manipulate this to change between results
+outcome_var = 'triglycerides'
+```
+
+# Main Model
+
+```{r,echo = F,message = F,warning = F}
+model_frame = masterset_baseline[,c('study_id','rand_group','rand_clinic','gender_rand','restart','age_at_randomization','house_comp_child','diabetes_length','days_between_baseline_12_month_lab_dts','ethnicity','education_category','ethnicity_grouped_white','ethnicity_grouped_east_southeast_asian','ethnicity_grouped_south_asian','ethnicity_grouped_black','ethnicity_grouped_middle_eastern','ethnicity_grouped_indigenous','ethnicity_grouped_latin_american','ethnicity_grouped_other','baseline_a1c','clinic_id')]
+to_add = masterset[,c('study_id','redcap_event_name',outcome_var,'lab_dt','lab_dt_admin','a1c_study_or_admin_used')]
+
+to_add = subset(to_add, redcap_event_name %in% c('baseline','12_month'))
+model_frame = inner_join(model_frame, to_add, by = 'study_id')
+model_frame$time_var = ifelse(model_frame$redcap_event_name == 'baseline', 0, 1)
+
+
+# race/ethnicity
+# educational attainment
+# list of ethnicity variables
+ethnicity_list = c('ethnicity_grouped_white','ethnicity_grouped_east_southeast_asian','ethnicity_grouped_south_asian','ethnicity_grouped_black','ethnicity_grouped_middle_eastern','ethnicity_grouped_indigenous','ethnicity_grouped_latin_american','ethnicity_grouped_other')
+# print into a formula with ' + ' between
+#paste(ethnicity_list, collapse = ' + ')
+# convert all to numeric
+for(i in ethnicity_list){
+  model_frame[,i] = as.numeric(model_frame[,i])
+}
+
+
+
+m1 = lmer(get(outcome_var)~ gender_rand + age_at_randomization + rand_clinic + 
+            ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_middle_eastern + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + 
+          + education_category + house_comp_child + diabetes_length + restart  + baseline_a1c + 
+            rand_group + time_var + rand_group:time_var + (1|study_id) + (1|clinic_id), data = model_frame,REML = F)
+a = data.frame(summary(m1)$coefficients)
+a$ci_lower = a$Estimate - 1.96*a$Std..Error
+a$ci_upper = a$Estimate + 1.96*a$Std..Error
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$t.value = NULL
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','Pr...t..')]
+names(a) = c('Variable','Estimate','ci_lower','ci_upper','p_value')
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','p_value')]
+a$p_value = ifelse(a$p_value < 0.0001, '<0.0001', round(a$p_value,4))
+a$Estimate = round(a$Estimate,4)
+a$ci_lower = round(a$ci_lower,4)
+a$ci_upper = round(a$ci_upper,4)
+rownames(a) = NULL
+# make the vars more readable:
+a$Variable = gsub('rand_group', 'rand_group_', a$Variable)
+a$Variable = gsub('education_category', 'Education: ', a$Variable)
+a$Variable = gsub('gender_rand', 'Gender: ', a$Variable)
+a$Variable = gsub('ethnicity_grouped_', 'Ethnicity: ', a$Variable)
+
+
+a$Variable = gsub('time_var', 'Time', a$Variable)
+a$Variable = gsub('days_between_baseline_12_month_lab_dts', 'Days between baseline and 12 month lab', a$Variable)
+
+
+DT::datatable(a,rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+```
+
+
+## Within-Group Changes
+
+```{r,echo = F,message = F,warning = F}
+m1 = lmer(get(outcome_var)~ gender_rand + age_at_randomization + rand_clinic + 
+            ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_middle_eastern + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + 
+          + education_category + house_comp_child + diabetes_length + restart  + baseline_a1c +
+            rand_group + time_var + rand_group:time_var + (1|study_id) + (1|clinic_id), data = model_frame,REML = F)
+a = data.frame(summary(m1)$coefficients)
+a$ci_lower = a$Estimate - 1.96*a$Std..Error
+a$ci_upper = a$Estimate + 1.96*a$Std..Error
+int_term = a['rand_groupB:time_var',]
+a = a['time_var',]
+
+# now flip the rand group reference to get within group changes:
+model_frame$rand_group_flipped = factor(model_frame$rand_group, levels = c('B','A'))
+
+m2 = lmer(get(outcome_var)~ gender_rand + age_at_randomization + rand_clinic + 
+            ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_middle_eastern + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + 
+          + education_category + house_comp_child + diabetes_length + restart  + baseline_a1c +
+            rand_group_flipped + time_var + rand_group_flipped:time_var + (1|study_id) + (1|clinic_id), data = model_frame,REML = F)
+b = data.frame(summary(m2)$coefficients)
+b$ci_lower = b$Estimate - 1.96*b$Std..Error
+b$ci_upper = b$Estimate + 1.96*b$Std..Error
+b = b['time_var',]
+
+within_group_frame = data.frame()
+within_group_frame = rbind(within_group_frame,
+      data.frame(model_type = 'adjusted',
+      group_A_change = paste(round(a$Estimate,4), ' (', round(a$ci_lower,4), ', ', round(a$ci_upper,4), ')', sep = ''),
+      group_A_p_value = ifelse(a$Pr...t.. < 0.0001, '<0.0001', round(a$Pr...t..,4)),
+      group_B_change = paste(round(b$Estimate,4), ' (', round(b$ci_lower,4), ', ', round(b$ci_upper,4), ')', sep = ''),
+      group_B_p_value = ifelse(b$Pr...t.. < 0.0001, '<0.0001', round(b$Pr...t..,4)),
+      between_group_difference = paste(round(int_term$Estimate,4), ' (', round(int_term$ci_lower,4), ', ', round(int_term$ci_upper,4), ')', sep = ''),
+      between_group_p_value = ifelse(int_term$Pr...t.. < 0.0001, '<0.0001', round(int_term$Pr...t..,4))
+                           ))
+# now do the same with unadjusted models -----
+m1 = lmer(get(outcome_var)~rand_group + time_var + rand_group:time_var + (1|study_id) + (1|clinic_id), data = model_frame,REML = F)
+a = data.frame(summary(m1)$coefficients)
+a$ci_lower = a$Estimate - 1.96*a$Std..Error
+a$ci_upper = a$Estimate + 1.96*a$Std..Error
+int_term = a['rand_groupB:time_var',]
+a = a['time_var',]
+
+# now flip the rand group reference to get within group changes:
+model_frame$rand_group_flipped = factor(model_frame$rand_group, levels = c('B','A'))
+
+m2 = lmer(get(outcome_var)~rand_group_flipped + time_var + rand_group_flipped:time_var + (1|study_id) + (1|clinic_id), data = model_frame,REML = F)
+b = data.frame(summary(m2)$coefficients)
+b$ci_lower = b$Estimate - 1.96*b$Std..Error
+b$ci_upper = b$Estimate + 1.96*b$Std..Error
+b = b['time_var',]
+
+
+within_group_frame = rbind(within_group_frame,
+      data.frame(model_type = 'unadjusted',
+      group_A_change = paste(round(a$Estimate,4), ' (', round(a$ci_lower,4), ', ', round(a$ci_upper,4), ')', sep = ''),
+      group_A_p_value = ifelse(a$Pr...t.. < 0.0001, '<0.0001', round(a$Pr...t..,4)),
+      group_B_change = paste(round(b$Estimate,4), ' (', round(b$ci_lower,4), ', ', round(b$ci_upper,4), ')', sep = ''),
+      group_B_p_value = ifelse(b$Pr...t.. < 0.0001, '<0.0001', round(b$Pr...t..,4)),
+      between_group_difference = paste(round(int_term$Estimate,4), ' (', round(int_term$ci_lower,4), ', ', round(int_term$ci_upper,4), ')', sep = ''),
+      between_group_p_value = ifelse(int_term$Pr...t.. < 0.0001, '<0.0001', round(int_term$Pr...t..,4))
+                           ))
+
+
+DT::datatable(within_group_frame,rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+
+```
+
+
+
+
+
+
+# Sensitivity Analyses {.tabset .tabset-dropdown}
+
+## Per Protocol
+
+Any patient in group B that did not use the offer at all (weeks_offer_used = 0) are excluded from this analysis.
+
+```{r,echo = F,message = F,warning = F}
+model_frame = masterset_baseline[,c('study_id','rand_group','rand_clinic','gender_rand','restart','age_at_randomization','house_comp_child','diabetes_length','days_between_baseline_12_month_lab_dts','ethnicity','education_category','ethnicity_grouped_white','ethnicity_grouped_east_southeast_asian','ethnicity_grouped_south_asian','ethnicity_grouped_black','ethnicity_grouped_middle_eastern','ethnicity_grouped_indigenous','ethnicity_grouped_latin_american','ethnicity_grouped_other','baseline_a1c','clinic_id','weeks_offer_used')]
+to_add = masterset[,c('study_id','redcap_event_name',outcome_var,'lab_dt','lab_dt_admin','a1c_study_or_admin_used')]
+
+to_add = subset(to_add, redcap_event_name %in% c('baseline','12_month'))
+model_frame = inner_join(model_frame, to_add, by = 'study_id')
+model_frame$time_var = ifelse(model_frame$redcap_event_name == 'baseline', 0, 1)
+
+
+# race/ethnicity
+# educational attainment
+# list of ethnicity variables
+ethnicity_list = c('ethnicity_grouped_white','ethnicity_grouped_east_southeast_asian','ethnicity_grouped_south_asian','ethnicity_grouped_black','ethnicity_grouped_middle_eastern','ethnicity_grouped_indigenous','ethnicity_grouped_latin_american','ethnicity_grouped_other')
+# print into a formula with ' + ' between
+#paste(ethnicity_list, collapse = ' + ')
+# convert all to numeric
+for(i in ethnicity_list){
+  model_frame[,i] = as.numeric(model_frame[,i])
+}
+
+
+model_frame = subset(model_frame, !(rand_group == 'B' & weeks_offer_used == 0))
+model_frame = subset(model_frame, !(rand_group == 'B' & is.na(weeks_offer_used)))
+
+
+m1 = lmer(get(outcome_var)~ gender_rand + age_at_randomization + rand_clinic + 
+            ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_middle_eastern + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + 
+          + education_category + house_comp_child + diabetes_length + restart  + baseline_a1c + 
+            rand_group + time_var + rand_group:time_var + (1|study_id) + (1|clinic_id), data = model_frame,REML = F)
+a = data.frame(summary(m1)$coefficients)
+a$ci_lower = a$Estimate - 1.96*a$Std..Error
+a$ci_upper = a$Estimate + 1.96*a$Std..Error
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$t.value = NULL
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','Pr...t..')]
+names(a) = c('Variable','Estimate','ci_lower','ci_upper','p_value')
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','p_value')]
+a$p_value = ifelse(a$p_value < 0.0001, '<0.0001', round(a$p_value,4))
+a$Estimate = round(a$Estimate,4)
+a$ci_lower = round(a$ci_lower,4)
+a$ci_upper = round(a$ci_upper,4)
+rownames(a) = NULL
+# make the vars more readable:
+a$Variable = gsub('rand_group', 'rand_group_', a$Variable)
+a$Variable = gsub('education_category', 'Education: ', a$Variable)
+a$Variable = gsub('gender_rand', 'Gender: ', a$Variable)
+a$Variable = gsub('ethnicity_grouped_', 'Ethnicity: ', a$Variable)
+
+
+a$Variable = gsub('time_var', 'Time', a$Variable)
+a$Variable = gsub('days_between_baseline_12_month_lab_dts', 'Days between baseline and 12 month lab', a$Variable)
+
+
+DT::datatable(a,rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+```
+
+## As Treated - 27 week cutoff
+
+If a participant has <=26 weeks of offer use, they are categorized as part of group A for the purposes of this sensitivity analysis.
+
+
+```{r,echo = F,message = F,warning = F}
+model_frame = masterset_baseline[,c('study_id','rand_group','rand_clinic','gender_rand','restart','age_at_randomization','house_comp_child','diabetes_length','days_between_baseline_12_month_lab_dts','ethnicity','education_category','ethnicity_grouped_white','ethnicity_grouped_east_southeast_asian','ethnicity_grouped_south_asian','ethnicity_grouped_black','ethnicity_grouped_middle_eastern','ethnicity_grouped_indigenous','ethnicity_grouped_latin_american','ethnicity_grouped_other','baseline_a1c','clinic_id','weeks_offer_used')]
+to_add = masterset[,c('study_id','redcap_event_name',outcome_var,'lab_dt','lab_dt_admin','a1c_study_or_admin_used')]
+
+to_add = subset(to_add, redcap_event_name %in% c('baseline','12_month'))
+model_frame = inner_join(model_frame, to_add, by = 'study_id')
+model_frame$time_var = ifelse(model_frame$redcap_event_name == 'baseline', 0, 1)
+
+
+# race/ethnicity
+# educational attainment
+# list of ethnicity variables
+ethnicity_list = c('ethnicity_grouped_white','ethnicity_grouped_east_southeast_asian','ethnicity_grouped_south_asian','ethnicity_grouped_black','ethnicity_grouped_middle_eastern','ethnicity_grouped_indigenous','ethnicity_grouped_latin_american','ethnicity_grouped_other')
+# print into a formula with ' + ' between
+#paste(ethnicity_list, collapse = ' + ')
+# convert all to numeric
+for(i in ethnicity_list){
+  model_frame[,i] = as.numeric(model_frame[,i])
+}
+
+model_frame$rand_group_as_treated = ifelse(model_frame$rand_group == 'B' & model_frame$weeks_offer_used <= 26, 'A', model_frame$rand_group)
+
+
+m1 = lmer(get(outcome_var)~ gender_rand + age_at_randomization + rand_clinic + 
+            ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_middle_eastern + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + 
+          + education_category + house_comp_child + diabetes_length + restart  + baseline_a1c + 
+            rand_group_as_treated + time_var + rand_group_as_treated:time_var + (1|study_id) + (1|clinic_id), data = model_frame,REML = F)
+a = data.frame(summary(m1)$coefficients)
+a$ci_lower = a$Estimate - 1.96*a$Std..Error
+a$ci_upper = a$Estimate + 1.96*a$Std..Error
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$t.value = NULL
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','Pr...t..')]
+names(a) = c('Variable','Estimate','ci_lower','ci_upper','p_value')
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','p_value')]
+a$p_value = ifelse(a$p_value < 0.0001, '<0.0001', round(a$p_value,4))
+a$Estimate = round(a$Estimate,4)
+a$ci_lower = round(a$ci_lower,4)
+a$ci_upper = round(a$ci_upper,4)
+rownames(a) = NULL
+# make the vars more readable:
+a$Variable = gsub('rand_group', 'rand_group_', a$Variable)
+a$Variable = gsub('education_category', 'Education: ', a$Variable)
+a$Variable = gsub('gender_rand', 'Gender: ', a$Variable)
+a$Variable = gsub('ethnicity_grouped_', 'Ethnicity: ', a$Variable)
+
+
+a$Variable = gsub('time_var', 'Time', a$Variable)
+a$Variable = gsub('days_between_baseline_12_month_lab_dts', 'Days between baseline and 12 month lab', a$Variable)
+
+
+DT::datatable(a,rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+```
+
+## As treated - >=25% of possible incentives earned cutoff
+
+```{r,echo = F,warning = F, message = F}
+model_frame = masterset_baseline[,c('study_id','rand_group','rand_clinic','gender_rand','restart','age_at_randomization','house_comp_child','diabetes_length','days_between_baseline_12_month_lab_dts','ethnicity','education_category','ethnicity_grouped_white','ethnicity_grouped_east_southeast_asian','ethnicity_grouped_south_asian','ethnicity_grouped_black','ethnicity_grouped_middle_eastern','ethnicity_grouped_indigenous','ethnicity_grouped_latin_american','ethnicity_grouped_other','weeks_offer_used','baseline_a1c','clinic_id','percent_of_total_possible_points_earned_cat')]
+to_add = masterset[,c('study_id','redcap_event_name',outcome_var,'lab_dt','lab_dt_admin','a1c_study_or_admin_used')]
+
+to_add = subset(to_add, redcap_event_name %in% c('baseline','12_month'))
+model_frame = inner_join(model_frame, to_add, by = 'study_id')
+model_frame$time_var = ifelse(model_frame$redcap_event_name == 'baseline', 0, 1)
+
+# race/ethnicity
+# educational attainment
+# list of ethnicity variables
+ethnicity_list = c('ethnicity_grouped_white','ethnicity_grouped_east_southeast_asian','ethnicity_grouped_south_asian','ethnicity_grouped_black','ethnicity_grouped_middle_eastern','ethnicity_grouped_indigenous','ethnicity_grouped_latin_american','ethnicity_grouped_other')
+# print into a formula with ' + ' between
+#paste(ethnicity_list, collapse = ' + ')
+# convert all to numeric
+for(i in ethnicity_list){
+  model_frame[,i] = as.numeric(model_frame[,i])
+}
+
+# if weeks_offer_used is <=26, temporarily change rand_group to 'A'
+model_frame$rand_group_as_treated = ifelse(model_frame$rand_group == 'B' & model_frame$percent_of_total_possible_points_earned_cat == '0-25%', 'A', model_frame$rand_group)
+
+m1 = lmer(get(outcome_var)~ gender_rand + age_at_randomization + rand_clinic + 
+            ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_middle_eastern + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + 
+          + education_category + house_comp_child + diabetes_length + restart  + baseline_a1c +
+            rand_group_as_treated + time_var + rand_group_as_treated:time_var + (1|study_id) + (1|clinic_id), data = model_frame)
+a = data.frame(summary(m1)$coefficients)
+a$ci_lower = a$Estimate - 1.96*a$Std..Error
+a$ci_upper = a$Estimate + 1.96*a$Std..Error
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$t.value = NULL
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','Pr...t..')]
+names(a) = c('Variable','Estimate','ci_lower','ci_upper','p_value')
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','p_value')]
+a$p_value = ifelse(a$p_value < 0.0001, '<0.0001', round(a$p_value,4))
+a$Estimate = round(a$Estimate,4)
+a$ci_lower = round(a$ci_lower,4)
+a$ci_upper = round(a$ci_upper,4)
+rownames(a) = NULL
+# make the vars more readable:
+a$Variable = gsub('rand_group', 'rand_group_', a$Variable)
+a$Variable = gsub('education_category', 'Education: ', a$Variable)
+a$Variable = gsub('gender_rand', 'Gender: ', a$Variable)
+a$Variable = gsub('ethnicity_grouped_', 'Ethnicity: ', a$Variable)
+
+
+a$Variable = gsub('time_var', 'Time', a$Variable)
+a$Variable = gsub('days_between_baseline_12_month_lab_dts', 'Days between baseline and 12 month lab', a$Variable)
+
+
+DT::datatable(a,rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+```
+
+
+
+
+
+
+
+
+
+## As treated - >=50% of possible incentives earned cutoff
+
+```{r,echo = F,warning = F, message = F}
+model_frame = masterset_baseline[,c('study_id','rand_group','rand_clinic','gender_rand','restart','age_at_randomization','house_comp_child','diabetes_length','days_between_baseline_12_month_lab_dts','ethnicity','education_category','ethnicity_grouped_white','ethnicity_grouped_east_southeast_asian','ethnicity_grouped_south_asian','ethnicity_grouped_black','ethnicity_grouped_middle_eastern','ethnicity_grouped_indigenous','ethnicity_grouped_latin_american','ethnicity_grouped_other','weeks_offer_used','baseline_a1c','clinic_id','percent_of_total_possible_points_earned_cat')]
+to_add = masterset[,c('study_id','redcap_event_name',outcome_var,'lab_dt','lab_dt_admin','a1c_study_or_admin_used')]
+
+to_add = subset(to_add, redcap_event_name %in% c('baseline','12_month'))
+model_frame = inner_join(model_frame, to_add, by = 'study_id')
+model_frame$time_var = ifelse(model_frame$redcap_event_name == 'baseline', 0, 1)
+
+# race/ethnicity
+# educational attainment
+# list of ethnicity variables
+ethnicity_list = c('ethnicity_grouped_white','ethnicity_grouped_east_southeast_asian','ethnicity_grouped_south_asian','ethnicity_grouped_black','ethnicity_grouped_middle_eastern','ethnicity_grouped_indigenous','ethnicity_grouped_latin_american','ethnicity_grouped_other')
+# print into a formula with ' + ' between
+#paste(ethnicity_list, collapse = ' + ')
+# convert all to numeric
+for(i in ethnicity_list){
+  model_frame[,i] = as.numeric(model_frame[,i])
+}
+
+# if weeks_offer_used is <=26, temporarily change rand_group to 'A'
+model_frame$rand_group_as_treated = ifelse(model_frame$rand_group == 'B' & model_frame$percent_of_total_possible_points_earned_cat %in% c('0-25%','25-50%'), 'A', model_frame$rand_group)
+
+m1 = lmer(get(outcome_var)~ gender_rand + age_at_randomization + rand_clinic + 
+            ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_middle_eastern + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + 
+          + education_category + house_comp_child + diabetes_length + restart  + baseline_a1c +
+            rand_group_as_treated + time_var + rand_group_as_treated:time_var + (1|study_id) + (1|clinic_id), data = model_frame)
+a = data.frame(summary(m1)$coefficients)
+a$ci_lower = a$Estimate - 1.96*a$Std..Error
+a$ci_upper = a$Estimate + 1.96*a$Std..Error
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$t.value = NULL
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','Pr...t..')]
+names(a) = c('Variable','Estimate','ci_lower','ci_upper','p_value')
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','p_value')]
+a$p_value = ifelse(a$p_value < 0.0001, '<0.0001', round(a$p_value,4))
+a$Estimate = round(a$Estimate,4)
+a$ci_lower = round(a$ci_lower,4)
+a$ci_upper = round(a$ci_upper,4)
+rownames(a) = NULL
+# make the vars more readable:
+a$Variable = gsub('rand_group', 'rand_group_', a$Variable)
+a$Variable = gsub('education_category', 'Education: ', a$Variable)
+a$Variable = gsub('gender_rand', 'Gender: ', a$Variable)
+a$Variable = gsub('ethnicity_grouped_', 'Ethnicity: ', a$Variable)
+
+
+a$Variable = gsub('time_var', 'Time', a$Variable)
+a$Variable = gsub('days_between_baseline_12_month_lab_dts', 'Days between baseline and 12 month lab', a$Variable)
+
+
+DT::datatable(a,rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+```
+
+
+
+
+
+
+
+
+
+## As treated - >=75% of possible incentives earned cutoff
+
+```{r,echo = F,warning = F, message = F}
+model_frame = masterset_baseline[,c('study_id','rand_group','rand_clinic','gender_rand','restart','age_at_randomization','house_comp_child','diabetes_length','days_between_baseline_12_month_lab_dts','ethnicity','education_category','ethnicity_grouped_white','ethnicity_grouped_east_southeast_asian','ethnicity_grouped_south_asian','ethnicity_grouped_black','ethnicity_grouped_middle_eastern','ethnicity_grouped_indigenous','ethnicity_grouped_latin_american','ethnicity_grouped_other','weeks_offer_used','baseline_a1c','clinic_id','percent_of_total_possible_points_earned_cat')]
+to_add = masterset[,c('study_id','redcap_event_name',outcome_var,'lab_dt','lab_dt_admin','a1c_study_or_admin_used')]
+
+to_add = subset(to_add, redcap_event_name %in% c('baseline','12_month'))
+model_frame = inner_join(model_frame, to_add, by = 'study_id')
+model_frame$time_var = ifelse(model_frame$redcap_event_name == 'baseline', 0, 1)
+
+# race/ethnicity
+# educational attainment
+# list of ethnicity variables
+ethnicity_list = c('ethnicity_grouped_white','ethnicity_grouped_east_southeast_asian','ethnicity_grouped_south_asian','ethnicity_grouped_black','ethnicity_grouped_middle_eastern','ethnicity_grouped_indigenous','ethnicity_grouped_latin_american','ethnicity_grouped_other')
+# print into a formula with ' + ' between
+#paste(ethnicity_list, collapse = ' + ')
+# convert all to numeric
+for(i in ethnicity_list){
+  model_frame[,i] = as.numeric(model_frame[,i])
+}
+
+# if weeks_offer_used is <=26, temporarily change rand_group to 'A'
+model_frame$rand_group_as_treated = ifelse(model_frame$rand_group == 'B' & model_frame$percent_of_total_possible_points_earned_cat %in% c('0-25%','25-50%','50-75%'), 'A', model_frame$rand_group)
+
+m1 = lmer(get(outcome_var)~ gender_rand + age_at_randomization + rand_clinic + 
+            ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_middle_eastern + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + 
+          + education_category + house_comp_child + diabetes_length + restart  + baseline_a1c +
+            rand_group_as_treated + time_var + rand_group_as_treated:time_var + (1|study_id) + (1|clinic_id), data = model_frame)
+a = data.frame(summary(m1)$coefficients)
+a$ci_lower = a$Estimate - 1.96*a$Std..Error
+a$ci_upper = a$Estimate + 1.96*a$Std..Error
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$t.value = NULL
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','Pr...t..')]
+names(a) = c('Variable','Estimate','ci_lower','ci_upper','p_value')
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','p_value')]
+a$p_value = ifelse(a$p_value < 0.0001, '<0.0001', round(a$p_value,4))
+a$Estimate = round(a$Estimate,4)
+a$ci_lower = round(a$ci_lower,4)
+a$ci_upper = round(a$ci_upper,4)
+rownames(a) = NULL
+# make the vars more readable:
+a$Variable = gsub('rand_group', 'rand_group_', a$Variable)
+a$Variable = gsub('education_category', 'Education: ', a$Variable)
+a$Variable = gsub('gender_rand', 'Gender: ', a$Variable)
+a$Variable = gsub('ethnicity_grouped_', 'Ethnicity: ', a$Variable)
+
+
+a$Variable = gsub('time_var', 'Time', a$Variable)
+a$Variable = gsub('days_between_baseline_12_month_lab_dts', 'Days between baseline and 12 month lab', a$Variable)
+
+
+DT::datatable(a,rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+```
+
+
+
+
+
+
+
+
+
+
+## Excluding the restart cohort
+
+```{r,echo = F,message = F,warning = F}
+model_frame = masterset_baseline[,c('study_id','rand_group','rand_clinic','gender_rand','restart','age_at_randomization','house_comp_child','diabetes_length','days_between_baseline_12_month_lab_dts','ethnicity','education_category','ethnicity_grouped_white','ethnicity_grouped_east_southeast_asian','ethnicity_grouped_south_asian','ethnicity_grouped_black','ethnicity_grouped_middle_eastern','ethnicity_grouped_indigenous','ethnicity_grouped_latin_american','ethnicity_grouped_other','baseline_a1c','clinic_id')]
+to_add = masterset[,c('study_id','redcap_event_name',outcome_var,'lab_dt','lab_dt_admin','a1c_study_or_admin_used')]
+
+to_add = subset(to_add, redcap_event_name %in% c('baseline','12_month'))
+model_frame = inner_join(model_frame, to_add, by = 'study_id')
+model_frame$time_var = ifelse(model_frame$redcap_event_name == 'baseline', 0, 1)
+
+
+# race/ethnicity
+# educational attainment
+# list of ethnicity variables
+ethnicity_list = c('ethnicity_grouped_white','ethnicity_grouped_east_southeast_asian','ethnicity_grouped_south_asian','ethnicity_grouped_black','ethnicity_grouped_middle_eastern','ethnicity_grouped_indigenous','ethnicity_grouped_latin_american','ethnicity_grouped_other')
+# print into a formula with ' + ' between
+#paste(ethnicity_list, collapse = ' + ')
+# convert all to numeric
+for(i in ethnicity_list){
+  model_frame[,i] = as.numeric(model_frame[,i])
+}
+
+
+model_frame = subset(model_frame, restart==0)
+
+
+m1 = lmer(get(outcome_var)~ gender_rand + age_at_randomization + rand_clinic + 
+            ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_middle_eastern + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + 
+          + education_category + house_comp_child + diabetes_length  + baseline_a1c + 
+            rand_group + time_var + rand_group:time_var + (1|study_id) + (1|clinic_id), data = model_frame,REML = F)
+a = data.frame(summary(m1)$coefficients)
+a$ci_lower = a$Estimate - 1.96*a$Std..Error
+a$ci_upper = a$Estimate + 1.96*a$Std..Error
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$t.value = NULL
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','Pr...t..')]
+names(a) = c('Variable','Estimate','ci_lower','ci_upper','p_value')
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','p_value')]
+a$p_value = ifelse(a$p_value < 0.0001, '<0.0001', round(a$p_value,4))
+a$Estimate = round(a$Estimate,4)
+a$ci_lower = round(a$ci_lower,4)
+a$ci_upper = round(a$ci_upper,4)
+rownames(a) = NULL
+# make the vars more readable:
+a$Variable = gsub('rand_group', 'rand_group_', a$Variable)
+a$Variable = gsub('education_category', 'Education: ', a$Variable)
+a$Variable = gsub('gender_rand', 'Gender: ', a$Variable)
+a$Variable = gsub('ethnicity_grouped_', 'Ethnicity: ', a$Variable)
+
+
+a$Variable = gsub('time_var', 'Time', a$Variable)
+a$Variable = gsub('days_between_baseline_12_month_lab_dts', 'Days between baseline and 12 month lab', a$Variable)
+
+
+DT::datatable(a,rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+```
+
+
+## Excluding those who started lipid lowering therapy during the trial
+
+```{r,echo = F,message = F,warning = F}
+model_frame = masterset_baseline[,c('study_id','rand_group','rand_clinic','gender_rand','restart','age_at_randomization','house_comp_child','diabetes_length','days_between_baseline_12_month_lab_dts','ethnicity','education_category','ethnicity_grouped_white','ethnicity_grouped_east_southeast_asian','ethnicity_grouped_south_asian','ethnicity_grouped_black','ethnicity_grouped_middle_eastern','ethnicity_grouped_indigenous','ethnicity_grouped_latin_american','ethnicity_grouped_other','baseline_a1c','clinic_id','on_lipid_lowering_therapy_prior_to_study')]
+to_add = masterset[,c('study_id','redcap_event_name',outcome_var,'lab_dt','lab_dt_admin','a1c_study_or_admin_used','on_lipid_lowering_therapy_at_timepoint')]
+
+to_add = subset(to_add, redcap_event_name %in% c('baseline','12_month'))
+model_frame = inner_join(model_frame, to_add, by = 'study_id')
+model_frame$time_var = ifelse(model_frame$redcap_event_name == 'baseline', 0, 1)
+
+
+# race/ethnicity
+# educational attainment
+# list of ethnicity variables
+ethnicity_list = c('ethnicity_grouped_white','ethnicity_grouped_east_southeast_asian','ethnicity_grouped_south_asian','ethnicity_grouped_black','ethnicity_grouped_middle_eastern','ethnicity_grouped_indigenous','ethnicity_grouped_latin_american','ethnicity_grouped_other')
+# print into a formula with ' + ' between
+#paste(ethnicity_list, collapse = ' + ')
+# convert all to numeric
+for(i in ethnicity_list){
+  model_frame[,i] = as.numeric(model_frame[,i])
+}
+
+# remove those who were not on lipid lowering therapy at baseline but started it during the trial
+ids_to_exclude = model_frame$study_id[model_frame$on_lipid_lowering_therapy_prior_to_study == 0 & model_frame$on_lipid_lowering_therapy_at_timepoint == 1]
+model_frame = subset(model_frame, !(study_id %in% ids_to_exclude))
+
+
+
+m1 = lmer(get(outcome_var)~ gender_rand + age_at_randomization + rand_clinic + 
+            ethnicity_grouped_white + ethnicity_grouped_east_southeast_asian + ethnicity_grouped_south_asian + ethnicity_grouped_black + ethnicity_grouped_middle_eastern + ethnicity_grouped_indigenous + ethnicity_grouped_latin_american + 
+          + education_category + house_comp_child + diabetes_length + restart  + baseline_a1c + 
+            rand_group + time_var + rand_group:time_var + (1|study_id) + (1|clinic_id), data = model_frame,REML = F)
+a = data.frame(summary(m1)$coefficients)
+a$ci_lower = a$Estimate - 1.96*a$Std..Error
+a$ci_upper = a$Estimate + 1.96*a$Std..Error
+a$Variable = rownames(a)
+a$Std..Error = NULL
+a$t.value = NULL
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','Pr...t..')]
+names(a) = c('Variable','Estimate','ci_lower','ci_upper','p_value')
+a = a[,c('Variable','Estimate','ci_lower','ci_upper','p_value')]
+a$p_value = ifelse(a$p_value < 0.0001, '<0.0001', round(a$p_value,4))
+a$Estimate = round(a$Estimate,4)
+a$ci_lower = round(a$ci_lower,4)
+a$ci_upper = round(a$ci_upper,4)
+rownames(a) = NULL
+# make the vars more readable:
+a$Variable = gsub('rand_group', 'rand_group_', a$Variable)
+a$Variable = gsub('education_category', 'Education: ', a$Variable)
+a$Variable = gsub('gender_rand', 'Gender: ', a$Variable)
+a$Variable = gsub('ethnicity_grouped_', 'Ethnicity: ', a$Variable)
+
+
+a$Variable = gsub('time_var', 'Time', a$Variable)
+a$Variable = gsub('days_between_baseline_12_month_lab_dts', 'Days between baseline and 12 month lab', a$Variable)
+
+
+DT::datatable(a,rownames = F,extensions = 'Buttons', options = list(columnDefs = list(list(className = "dt-left", targets = "_all")),pageLength = 50,dom = 'Bt', buttons = c("csv",'copy')))
+
+```
