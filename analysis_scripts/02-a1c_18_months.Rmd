@@ -281,7 +281,7 @@ DT::datatable(a,rownames = F,extensions = 'Buttons', options = list(columnDefs =
 model_frame = masterset_baseline[,c('study_id','rand_group','rand_clinic','gender_rand','restart','age_at_randomization','house_comp_child','diabetes_length','days_between_baseline_18_month_lab_dts','ethnicity','education_category','ethnicity_grouped_white','ethnicity_grouped_east_southeast_asian','ethnicity_grouped_south_asian','ethnicity_grouped_black','ethnicity_grouped_middle_eastern','ethnicity_grouped_indigenous','ethnicity_grouped_latin_american','ethnicity_grouped_other','weeks_offer_used',"clinic_id",'percent_of_total_possible_points_earned_cat')]
 to_add = masterset[,c('study_id','redcap_event_name',outcome_var,'lab_dt','lab_dt_admin','a1c_study_or_admin_used')]
 
-to_add = subset(to_add, redcap_event_name %in% c('baseline','12_month'))
+to_add = subset(to_add, redcap_event_name %in% c('baseline','18_month'))
 model_frame = inner_join(model_frame, to_add, by = 'study_id')
 model_frame$time_var = ifelse(model_frame$redcap_event_name == 'baseline', 0, 1)
 
@@ -342,7 +342,7 @@ DT::datatable(a,rownames = F,extensions = 'Buttons', options = list(columnDefs =
 model_frame = masterset_baseline[,c('study_id','rand_group','rand_clinic','gender_rand','restart','age_at_randomization','house_comp_child','diabetes_length','days_between_baseline_18_month_lab_dts','ethnicity','education_category','ethnicity_grouped_white','ethnicity_grouped_east_southeast_asian','ethnicity_grouped_south_asian','ethnicity_grouped_black','ethnicity_grouped_middle_eastern','ethnicity_grouped_indigenous','ethnicity_grouped_latin_american','ethnicity_grouped_other','weeks_offer_used',"clinic_id",'percent_of_total_possible_points_earned_cat')]
 to_add = masterset[,c('study_id','redcap_event_name',outcome_var,'lab_dt','lab_dt_admin','a1c_study_or_admin_used')]
 
-to_add = subset(to_add, redcap_event_name %in% c('baseline','12_month'))
+to_add = subset(to_add, redcap_event_name %in% c('baseline','18_month'))
 model_frame = inner_join(model_frame, to_add, by = 'study_id')
 model_frame$time_var = ifelse(model_frame$redcap_event_name == 'baseline', 0, 1)
 
@@ -402,7 +402,7 @@ DT::datatable(a,rownames = F,extensions = 'Buttons', options = list(columnDefs =
 model_frame = masterset_baseline[,c('study_id','rand_group','rand_clinic','gender_rand','restart','age_at_randomization','house_comp_child','diabetes_length','days_between_baseline_18_month_lab_dts','ethnicity','education_category','ethnicity_grouped_white','ethnicity_grouped_east_southeast_asian','ethnicity_grouped_south_asian','ethnicity_grouped_black','ethnicity_grouped_middle_eastern','ethnicity_grouped_indigenous','ethnicity_grouped_latin_american','ethnicity_grouped_other','weeks_offer_used',"clinic_id",'percent_of_total_possible_points_earned_cat')]
 to_add = masterset[,c('study_id','redcap_event_name',outcome_var,'lab_dt','lab_dt_admin','a1c_study_or_admin_used')]
 
-to_add = subset(to_add, redcap_event_name %in% c('baseline','12_month'))
+to_add = subset(to_add, redcap_event_name %in% c('baseline','18_month'))
 model_frame = inner_join(model_frame, to_add, by = 'study_id')
 model_frame$time_var = ifelse(model_frame$redcap_event_name == 'baseline', 0, 1)
 
