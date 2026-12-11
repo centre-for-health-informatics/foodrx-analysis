@@ -48,7 +48,7 @@ Note: there were many convergence issues with this model. Many combinations of v
 model_frame = masterset_baseline[,c('study_id','rand_group','rand_clinic','gender_rand','restart','age_at_randomization','house_comp_child','diabetes_length','days_between_baseline_12_month_lab_dts','ethnicity','education_category','ethnicity_grouped_white','ethnicity_grouped_east_southeast_asian','ethnicity_grouped_south_asian','ethnicity_grouped_black','ethnicity_grouped_middle_eastern','ethnicity_grouped_indigenous','ethnicity_grouped_latin_american','ethnicity_grouped_other','clinic_id','income_annualhousehold','live_canada_bl','house_status','marital_status','weeks_offer_used','baseline_a1c','percent_of_total_possible_points_earned_cat','perceive_income_binary')]
 names(model_frame) = gsub('perceive_income_binary','perceive_income_binary_with_replacement',names(model_frame))
 to_add = masterset[,c('study_id','redcap_event_name',outcome_var,'lab_dt','lab_dt_admin','a1c_study_or_admin_used')]
-to_add = subset(to_add, redcap_event_name %in% c('baseline','12_month'))
+to_add = subset(to_add, redcap_event_name %in% c('baseline','6_month'))
 model_frame = left_join(model_frame, to_add, by = 'study_id')
 model_frame$time_var = ifelse(model_frame$redcap_event_name == 'baseline', 0, 1)
 model_frame$perceive_income_binary[is.na(model_frame$perceive_income_binary) & model_frame$time_var == 0] = model_frame$perceive_income_binary_with_replacement[is.na(model_frame$perceive_income_binary) & model_frame$time_var == 0]
